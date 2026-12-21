@@ -1,5 +1,65 @@
 # Changelog
 
+## v1.5.151 (2026-12-20)
+
+### Added: `!album` in the Analog search
+
+- `!lomography` leaves out photos that are in that Darkroom album. Works alone, with search text, with any filter, and with several albums (`mamiya !lomography !rangefinderforum`).
+- Matching ignores case, spaces and punctuation. An exact album name wins; otherwise every album whose name contains the word is left out. An unknown name shows "No album matches…" rather than unfiltered results.
+- The `!words` never reach Immich. The leaving out happens in `renderRecentGrid()`, so it applies to the feed, Text/Smart, filters, person and tag results. If it leaves fewer than 30 photos on screen, the next page loads by itself.
+- A photo added to a left-out album drops out of the grid on going back.
+
+### Added: Tick several filters in Analog
+
+- Camera, Lens, State, City and Film are now checklists instead of single-choice dropdowns. Any value within a category matches; categories combine with AND. Lists over 8 values have a find box.
+- Active filters show as chips under the search box; tap one to remove it.
+- Text/Smart search takes one value per category per request, so several ticks run one search per combination (four at a time) and the results are interleaved.
+- The M11/Z8/Archive album pages keep their single-choice dropdowns.
+
+### Fixed
+
+- A slower, earlier search can no longer overwrite the results of a newer one.
+- Load More was hidden when merged results came to more than 250.
+- Emptying the search box by hand now returns Load More to the main feed.
+
+- `app.js?v=314` → `315`; service worker `darkroom-v185` → `darkroom-v186`. Client-only, no container restart needed.
+- Backups: `*.bak-albumnot-20261220` (app.js, index.html, sw.js, CHANGELOG.md, package.json).
+
+### Data
+
+- `printSize` on the three 2026-12-20 sprocket panoramas corrected from `6.25x3` to `6.5x3.25` (the easel opening). Backup: `/data/prints.json.bak-2026-12-20e`.
+
+## v1.5.150 (2026-12-20)
+
+### Fixed: Two-finger swipe closes a print again
+
+- On a trackpad, swiping two fingers down on the image in **Prints** did nothing once any Library/Analog or album photo had been opened. It now always closes the print, as on the other pages.
+- Cause: the wheel handler used `document.querySelector('.detail-left')`, which returns the first match. The Library detail panel comes first in the page and stays there (hidden) after a photo is opened. The handler now uses `e.target.closest('.detail-left')`, like the touch handler.
+- `app.js?v=313` → `314`; service worker `darkroom-v184` → `darkroom-v185`. Client-only, no container restart needed.
+- Backups: `*.bak-wheelback-20261220` (app.js, index.html, sw.js, CHANGELOG.md, package.json).
+
+### Data
+
+- Added the 2026-12-20 home RC session (split grade, 5x7 paper): a third session on **Pinwheel** and new prints **Hobuck Fog**, **Needle at Street's End (sprocketed)**, **Curve into the City** and **Viking, 151**.
+- Removed the redundant "Home darkroom" from the notes of 46 Durst sessions.
+- Backups: `/data/prints.json.bak-2026-12-20` … `bak-2026-12-20d`.
+
+## v1.5.149 (2026-12-13)
+
+### Fixed: Return in session notes makes a line break
+
+- Pressing Return in a session's **Dodge/Burn** or **Notes** box now shows as a line break on the session card. Before, the card collapsed newlines and only a typed `<br>` broke the line.
+- Existing records that have `<br>` followed by a newline still show one break, not two.
+- Opening a session to edit shows stored `<br>` tags as plain lines, so older notes switch to plain newlines the next time they're saved. No data was rewritten.
+- `app.js`: new `notesToHtml()` / `notesToText()` helpers, used by the session card and the edit form. Client-only, no container restart needed.
+- `app.js?v=312` → `313`; service worker `darkroom-v183` → `darkroom-v184`.
+- Backups: `*.bak-linebreaks-20261213` (app.js, index.html, sw.js, CHANGELOG.md, package.json).
+
+### Data
+
+- Added the 2026-12-13 home RC session (Durst M70, MG RC Deluxe Pearl, Multigrade 1+9): two sessions on **Closer, Everyone** (#2, 6x4 f/11 23s; 9x6 f/8 22s) and new prints **Pinwheel** (split #00 10s / #5 14s), **Tank Drift** (split, with face/body dodges) and **Twin Spans** (split #00 10s + three +6s sky burns / #4 8s with underdeck dodge), each at 9x6 on 8x10 and 6x4 on 5x7.
+- Backup: `/data/prints.json.bak-2026-12-13`.
+
 ## v1.5.148 (2026-11-23)
 
 ### Fixed: Olympus lens spelling (Zuiko)

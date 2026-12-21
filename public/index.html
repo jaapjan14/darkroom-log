@@ -125,6 +125,18 @@
   .filter-popup { display: none; position: absolute; top: 3rem; right: 0; background: var(--surface); border: 1px solid var(--border); padding: 1.25rem; z-index: 50; width: min(420px, 92vw); max-height: 75vh; overflow-y: auto; box-shadow: 0 8px 24px rgba(0,0,0,0.4); }
   .filter-section-label { font-family: 'IBM Plex Mono', monospace; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-dim); margin-bottom: 0.5rem; }
   .filter-dropdown { margin-bottom: 1rem; font-size: 14px; padding: 0.6rem 0.75rem; }
+  /* Checklist filters (Analog search panel): tick any number per category */
+  .filter-list { margin-bottom: 1rem; }
+  .filter-list-head { display: block; width: 100%; text-align: left; background: var(--surface2); border: 1px solid var(--border); color: var(--text); font-family: 'IBM Plex Mono', monospace; font-size: 14px; padding: 0.6rem 0.75rem; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .filter-list-head.active { border-color: var(--safe); color: var(--safe); }
+  .filter-list-panel { border: 1px solid var(--border); border-top: none; }
+  .filter-list-find { font-size: 13px; padding: 0.5rem 0.75rem; border-width: 0 0 1px; }
+  .filter-list-rows { max-height: 220px; overflow-y: auto; }
+  .filter-list-row { display: flex; align-items: center; gap: 0.6rem; padding: 0.45rem 0.75rem; font-family: 'IBM Plex Mono', monospace; font-size: 12px; letter-spacing: normal; text-transform: none; color: var(--text-mid); margin: 0; cursor: pointer; }
+  .filter-list-row:hover { background: var(--safe-glow); }
+  .filter-list-row:has(input:checked) { color: var(--safe); }
+  .filter-list-none { width: 100%; background: none; border: none; border-top: 1px solid var(--border); color: var(--text-dim); font-family: 'IBM Plex Mono', monospace; font-size: 11px; padding: 0.5rem; cursor: pointer; }
+  .active-filter-chip { font-family: 'IBM Plex Mono', monospace; font-size: 10px; padding: 0.2rem 0.5rem; margin: 0 0.35rem 0.3rem 0; background: transparent; border: 1px solid var(--safe); color: var(--safe); cursor: pointer; }
   /* PEOPLE avatar grid (filter popup) */
   .people-avatar-grid { display: flex; flex-wrap: wrap; gap: 0.7rem; max-height: 220px; overflow-y: auto; }
   .person-avatar-item { display: flex; flex-direction: column; align-items: center; width: 62px; cursor: pointer; background: none; border: none; padding: 0; font-family: 'IBM Plex Mono', monospace; }
@@ -383,7 +395,7 @@
   <div class="view" id="recent-view">
     <div id="recent-search-bar" style="max-width:1200px;margin:0 auto;padding:0.75rem 1rem;border-bottom:1px solid var(--border);display:flex;gap:0.5rem;align-items:center;position:relative;flex-wrap:wrap">
       <div style="position:relative;flex:1;min-width:120px">
-        <input type="text" id="recent-search" placeholder="Search..." autocomplete="off" style="width:100%;font-size:13px;padding-right:2.2rem" >
+        <input type="text" id="recent-search" placeholder="Search...  (!album = not in that album)" autocomplete="off" style="width:100%;font-size:13px;padding-right:2.2rem" >
         <button id="btn-clear-recent-search" data-action="clearRecentSearch" title="Clear search, chips, and person filter" style="display:none;position:absolute;right:0.3rem;top:50%;transform:translateY(-50%);background:none;border:none;color:var(--text-dim);font-size:15px;line-height:1;cursor:pointer;padding:0.4rem;width:auto">✕</button>
 
         <!-- Tap the search input to reveal: search mode, select, and all filters.
@@ -397,15 +409,50 @@
           </div>
           <button class="btn btn-ghost btn-sm" id="select-mode-btn" style="width:100%;margin-bottom:1rem">Select</button>
           <div class="filter-section-label">Camera</div>
-          <select id="filter-camera" class="filter-dropdown"><option value="">All cameras</option></select>
+          <div class="filter-list" id="filter-camera">
+            <button type="button" class="filter-list-head">All cameras</button>
+            <div class="filter-list-panel" hidden>
+              <input type="text" class="filter-list-find" placeholder="Find cameras..." autocomplete="off">
+              <div class="filter-list-rows"></div>
+              <button type="button" class="filter-list-none" style="display:none">Untick all cameras</button>
+            </div>
+          </div>
           <div class="filter-section-label">Lens</div>
-          <select id="filter-lens" class="filter-dropdown"><option value="">All lenses</option></select>
+          <div class="filter-list" id="filter-lens">
+            <button type="button" class="filter-list-head">All lenses</button>
+            <div class="filter-list-panel" hidden>
+              <input type="text" class="filter-list-find" placeholder="Find lenses..." autocomplete="off">
+              <div class="filter-list-rows"></div>
+              <button type="button" class="filter-list-none" style="display:none">Untick all lenses</button>
+            </div>
+          </div>
           <div class="filter-section-label">State</div>
-          <select id="filter-state" class="filter-dropdown"><option value="">All states</option></select>
+          <div class="filter-list" id="filter-state">
+            <button type="button" class="filter-list-head">All states</button>
+            <div class="filter-list-panel" hidden>
+              <input type="text" class="filter-list-find" placeholder="Find states..." autocomplete="off">
+              <div class="filter-list-rows"></div>
+              <button type="button" class="filter-list-none" style="display:none">Untick all states</button>
+            </div>
+          </div>
           <div class="filter-section-label">City</div>
-          <select id="filter-city" class="filter-dropdown"><option value="">All cities</option></select>
+          <div class="filter-list" id="filter-city">
+            <button type="button" class="filter-list-head">All cities</button>
+            <div class="filter-list-panel" hidden>
+              <input type="text" class="filter-list-find" placeholder="Find cities..." autocomplete="off">
+              <div class="filter-list-rows"></div>
+              <button type="button" class="filter-list-none" style="display:none">Untick all cities</button>
+            </div>
+          </div>
           <div class="filter-section-label">Film</div>
-          <select id="filter-film" class="filter-dropdown"><option value="">All films</option></select>
+          <div class="filter-list" id="filter-film">
+            <button type="button" class="filter-list-head">All films</button>
+            <div class="filter-list-panel" hidden>
+              <input type="text" class="filter-list-find" placeholder="Find films..." autocomplete="off">
+              <div class="filter-list-rows"></div>
+              <button type="button" class="filter-list-none" style="display:none">Untick all films</button>
+            </div>
+          </div>
           <div class="filter-section-label">People</div>
           <div style="display:flex;gap:0.4rem;margin-bottom:0.6rem">
             <button class="tag-filter" id="btn-unnamed-faces" title="Photos with faces nobody has named yet" style="flex:1">Not yet named</button>
@@ -965,7 +1012,7 @@
 
 <script src="/zoom.js?v=2" defer></script>
 <script src="/audio-engine.js?v=10" defer></script>
-<script src="/app.js?v=312" defer></script>
+<script src="/app.js?v=315" defer></script>
 <script>
 // Service worker - registers sw.js for thumb stale-while-revalidate + shell
 // cache. Was actively unregistered v1.3.0 -> v1.5.61; re-enabled v1.5.62.

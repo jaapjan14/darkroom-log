@@ -19,6 +19,13 @@ header, optional slideshow, and pinch-zoom on every photo. No login required for
 
 **Immich compatibility:** actively run in production against **Immich v3.4.1** (upgraded 2026-11-12, audited clean against this image). Talks to Immich entirely through its REST API (asset/search/album/tag endpoints), so it isn't tied to Immich's internal ML/vector-search backend — the v3 migration (pgvecto.rs → VectorChord) needed no changes on Darkroom's side. Not tested against Immich versions older than v3. Note: Immich v3.2.0 formally deprecated the "flat" search endpoints this app's Immich integration is built on, with removal planned for a future Immich v4 — no impact today, but a v4 upgrade will require a search-layer rewrite here.
 
+## What's new in v1.5.149–151
+
+- **Find photos that aren't in an album.** Type `!lomography` in the Analog search to leave out everything already in that Darkroom album. Combine it with search text, filters or more albums: `mamiya !lomography !rangefinderforum`. Case, spaces and partial names are fine.
+- **Tick several filters at once.** Camera, Lens, State, City and Film are checklists now, so you can search two film stocks and three lenses together. Active filters show as chips under the search box; tap one to remove it.
+- **Return makes a line break** in a session's Dodge/Burn and Notes boxes.
+- **Fixed:** the two-finger trackpad swipe closes a print again; a slow earlier search can't overwrite a newer one; Load More no longer disappears when several searches are merged.
+
 ## What's new in v1.5.147–148
 
 - **Developer on print sessions.** A Developer box under Paper Size (e.g. `Ilford Multigrade 1+9`), shown as a chip on the session card and copied to new sessions from the print's latest one. Needs a container restart.

@@ -30,6 +30,10 @@ let state = {
   // Bumped by Clear/✕ so a search still in flight (or waiting out its 600 ms
   // debounce) can't repaint its results over the cleared grid.
   recentSearchGen: 0,
+  // Search text (without !album words) the loaded results belong to, and
+  // whether a search is still in flight.
+  recentRanText: '',
+  recentSearching: false,
   // "Not yet named" (People panel): photos with faces nobody has named.
   recentUnnamedOnly: false,
   recentUnnamedItems: null,
@@ -178,6 +182,7 @@ function switchTab(tab) {
     state.recentSmartResults = [];
     const _rs = document.getElementById('recent-search');
     if (_rs) _rs.value = '';
+    state.recentRanText = '';
     updateRecentFilterChips();
     updateActiveChipLabel();
   }
@@ -211,6 +216,49 @@ async function openPinnedAlbum(tab) {
 
 // RECENT UPLOADS
 
+// "!album" in the Analog search box leaves out photos that are in that Darkroom
+// album: "!lomography", "mamiya !lomography !rangefinderforum". The !words are
+// split off here and never sent to Immich; renderRecentGrid does the leaving out,
+// so it works with the feed, Text/Smart search, filters, person and tag alike.
+function albumKey(s) {
+  return String(s || '').toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '');
+}
+function splitRecentQuery(raw) {
+  const words = String(raw || '').replace(/(^|\s)!\s+/g, '$1!').split(/\s+/).filter(Boolean);
+  return {
+    text: words.filter(w => w[0] !== '!').join(' '),
+    not: words.filter(w => w[0] === '!' && albumKey(w)),
+  };
+}
+function recentSearchText() {
+  return splitRecentQuery(document.getElementById('recent-search')?.value).text;
+}
+// Each !word matches the album with exactly that name, or else every album
+// whose name contains it. Case, spaces and punctuation don't matter.
+function recentExclusions() {
+  return splitRecentQuery(document.getElementById('recent-search')?.value).not.map(word => {
+    const key = albumKey(word);
+    const exact = state.albums.filter(a => albumKey(a.title) === key);
+    return { word, albums: exact.length ? exact : state.albums.filter(a => albumKey(a.title).includes(key)) };
+  });
+}
+function withoutExcluded(items, exclusions) {
+  const out = new Set(exclusions.flatMap(x => x.albums.flatMap(a => a.assets || [])));
+  return items.filter(a => !out.has(a.id));
+}
+// If leaving photos out nearly empties the page, load the next ones without
+// waiting for a tap. Each result list triggers this once at most.
+let _lastExclusionFill = null;
+function fillAfterExclusion() {
+  setTimeout(() => {
+    if (!recentExclusions().length || state.displayedItems.length >= 30 || _lastExclusionFill === _lastGridItems) return;
+    const btn = document.getElementById('load-more-btn');
+    if (!btn || btn.style.display === 'none' || !btn.onclick) return;
+    _lastExclusionFill = _lastGridItems;
+    btn.onclick();
+  }, 0);
+}
+
 // When a tile/chip or person filter is active, the filtered results live in
 // state.recentSmartResults (server-side combined-search). Those items come from
 // Immich's /search/metadata, which omits exifInfo — so a client-side chip
@@ -219,7 +267,7 @@ async function openPinnedAlbum(tab) {
 // instead of refetching the unfiltered /recent endpoint + re-filtering. See the
 // darkroom CHANGELOG v1.5.57 write-up.
 function isRecentFilterActive() {
-  const q = (document.getElementById('recent-search')?.value || '').trim();
+  const q = recentSearchText();
   return !!(state.recentSmartResults?.length && (q || state.recentActiveChips.size || state.recentActivePerson || state.recentUnnamedOnly));
 }
 
@@ -446,7 +494,7 @@ async function fetchRecentPage() {
       requestAnimationFrame(() => { pinScroll(); fineCorrect(); });
     });
   }
-  document.getElementById('load-more-btn').style.display = (items.length === size && !document.getElementById('recent-search').value) ? 'block' : 'none';
+  document.getElementById('load-more-btn').style.display = (items.length === size && !recentSearchText()) ? 'block' : 'none';
   document.getElementById('load-more-btn').onclick = loadMoreRecent;
 }
 
@@ -493,7 +541,7 @@ function syncSearchModeButtons() {
 // smart searches both already send the chips and person along.
 function setSearchMode(mode) {
   storeSearchMode(mode);
-  const q = (document.getElementById('recent-search').value || '').trim();
+  const q = recentSearchText();
   if (q) {
     state.recentSmartResults = [];
     if (state.searchMode === 'smart') runSmartSearch(q);
@@ -501,19 +549,29 @@ function setSearchMode(mode) {
   }
 }
 
-function handleRecentSearch(q) {
+function handleRecentSearch(raw) {
   clearTimeout(smartSearchTimer);
+  const q = splitRecentQuery(raw).text;
+  updateActiveChipLabel();
   if (state.recentUnnamedOnly) { applyRecentFilters(); return; }
-  if (!q.trim()) {
+  // Only the !album words changed: same results, just re-filter what's loaded.
+  if (q === state.recentRanText) {
+    if (!state.recentSearching) renderRecentGrid(_lastGridItems);
+    return;
+  }
+  if (!q) {
+    state.recentRanText = '';
     state.recentSmartResults = [];
-    if (state.recentActivePerson) {
+    if (state.recentActivePerson || state.recentActiveChips.size) {
       runMultiChipSearch([...state.recentActiveChips], state.recentActivePerson);
     } else {
+      state.recentSearchGen++;
       applyRecentFilters();
+      pointLoadMoreAtFeed();
     }
     return;
   }
-  if (q.trim().length > 1) {
+  if (q.length > 1) {
     smartSearchTimer = setTimeout(() => {
       if (state.searchMode === 'smart') runSmartSearch(q);
       else runTextSearch(q);
@@ -522,7 +580,11 @@ function handleRecentSearch(q) {
 }
 
 async function runMultiChipSearch(chips, personId = null) {
-  const gen = state.recentGen, sgen = state.recentSearchGen;
+  // Every new search bumps the token, so ticking three films in a row can't let
+  // the first (slower) answer land on top of the last.
+  const gen = state.recentGen, sgen = ++state.recentSearchGen;
+  state.recentRanText = '';
+  state.recentSearching = true;
   const grid = document.getElementById('recent-grid');
   grid.innerHTML = '<div class="loading">Searching...</div>';
   try {
@@ -548,6 +610,7 @@ async function runMultiChipSearch(chips, personId = null) {
       body: JSON.stringify({ cameras, lenses, cities, states, films, unknowns, personId, size: 250, page: 1 })
     });
     const data = await r.json();
+    if (state.recentSearchGen !== sgen) return; // a newer search took over
     const items = data.assets || [];
     absorbAssetMeta(items);
     // Sort the filtered set by the current library sort/dir so the chosen sort
@@ -560,7 +623,9 @@ async function runMultiChipSearch(chips, personId = null) {
     loadRecentMetaBatch(items.map(a => a.id));
     const loadMoreBtn = document.getElementById('load-more-btn');
     if (loadMoreBtn) {
-      loadMoreBtn.style.display = items.length === 250 ? 'block' : 'none';
+      // Several films/lenses are several searches merged by the server, so a
+      // full page can be more than 250.
+      loadMoreBtn.style.display = items.length >= 250 ? 'block' : 'none';
       loadMoreBtn.onclick = async () => {
         state.searchPage++;
         const r2 = await fetch('/api/immich/combined-search', {
@@ -569,20 +634,54 @@ async function runMultiChipSearch(chips, personId = null) {
           body: JSON.stringify({ cameras, lenses, cities, states, films, personId, size: 250, page: state.searchPage })
         });
         const d2 = await r2.json();
+        if (state.recentSearchGen !== sgen) return;
         absorbAssetMeta(d2.assets || []);
         // Keep the active sort consistent as more pages append.
-        state.recentSmartResults = sortRecentResults([...state.recentSmartResults, ...(d2.assets || [])]);
+        const have = new Set(state.recentSmartResults.map(a => a.id));
+        state.recentSmartResults = sortRecentResults([...state.recentSmartResults, ...(d2.assets || []).filter(a => !have.has(a.id))]);
         renderRecentGrid(state.recentSmartResults);
-        loadMoreBtn.style.display = (d2.assets || []).length === 250 ? 'block' : 'none';
+        loadMoreBtn.style.display = (d2.assets || []).length >= 250 ? 'block' : 'none';
       };
     }
   } catch(e) {
+    if (state.recentSearchGen !== sgen) return;
     grid.innerHTML = '<div class="loading">Search failed.</div>';
   }
 }
 
+// Text and Smart search take one camera/lens/state/city/film per request, so
+// with several ticked, run one search per combination (four at a time) and
+// interleave the answers, best matches of each first.
+async function searchEachFilter(url, base) {
+  let combos = [{}];
+  for (const [field, values] of Object.entries(categorizeChips())) {
+    if (values.length) combos = combos.flatMap(c => values.map(v => ({ ...c, [field]: v })));
+  }
+  const lists = [];
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(4, combos.length) }, async () => {
+    while (next < combos.length) {
+      const i = next++;
+      const r = await fetch(url, {
+        method: 'POST',
+        headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ ...base, ...combos[i] })
+      });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.error || 'Search failed');
+      lists[i] = data.assets || [];
+    }
+  }));
+  const seen = new Set(), assets = [];
+  for (let n = 0; n < Math.max(...lists.map(l => l.length)); n++) {
+    for (const l of lists) if (l[n] && !seen.has(l[n].id)) { seen.add(l[n].id); assets.push(l[n]); }
+  }
+  return { assets };
+}
+
 async function runTextSearch(q, append = false) {
-  const gen = state.recentGen, sgen = state.recentSearchGen;
+  const gen = state.recentGen, sgen = append ? state.recentSearchGen : ++state.recentSearchGen;
+  if (!append) { state.recentRanText = q.trim(); state.recentSearching = true; }
   const grid = document.getElementById('recent-grid');
   if (!append) {
     state.searchPage = 1;
@@ -591,14 +690,10 @@ async function runTextSearch(q, append = false) {
     grid.innerHTML = '<div class="loading">Searching...</div>';
   }
   try {
-    const r = await fetch('/api/immich/text-search', {
-      method: 'POST',
-      headers: {'Content-Type':'application/json'},
-      body: JSON.stringify({ query: q, size: 250, page: state.searchPage, personId: state.recentActivePerson, ...categorizeChips() })
-    });
-    const data = await r.json();
-    const newItems = data.assets || [];
-    state.searchTotal = data.total || newItems.length;
+    const data = await searchEachFilter('/api/immich/text-search', { query: q, size: 250, page: state.searchPage, personId: state.recentActivePerson });
+    if (state.recentSearchGen !== sgen) return; // a newer search took over
+    const newItems = append ? data.assets.filter(a => !state.recentSmartResults.some(b => b.id === a.id)) : data.assets;
+    state.searchTotal = data.assets.length;
     absorbAssetMeta(newItems);
     state.recentSmartResults = append ? [...state.recentSmartResults, ...newItems] : newItems;
     if (state.recentGen !== gen || state.recentSearchGen !== sgen) return; // navigated away or cleared mid-search; don't repaint
@@ -607,19 +702,21 @@ async function runTextSearch(q, append = false) {
     // Show load more if we got a full page (likely more results)
     const loadMoreBtn = document.getElementById('load-more-btn');
     if (loadMoreBtn) {
-      loadMoreBtn.style.display = newItems.length === 250 ? 'block' : 'none';
+      loadMoreBtn.style.display = data.assets.length >= 250 ? 'block' : 'none';
       loadMoreBtn.onclick = () => {
         state.searchPage++;
         runTextSearch(state.searchQuery, true);
       };
     }
   } catch(e) {
+    if (state.recentSearchGen !== sgen) return;
     grid.innerHTML = '<div class="loading">Search failed.</div>';
   }
 }
 
 async function runSmartSearch(q, append = false) {
-  const gen = state.recentGen, sgen = state.recentSearchGen;
+  const gen = state.recentGen, sgen = append ? state.recentSearchGen : ++state.recentSearchGen;
+  if (!append) { state.recentRanText = q.trim(); state.recentSearching = true; }
   const grid = document.getElementById('recent-grid');
   if (!append) {
     state.searchPage = 1;
@@ -628,14 +725,10 @@ async function runSmartSearch(q, append = false) {
     grid.innerHTML = '<div class="loading">Searching...</div>';
   }
   try {
-    const r = await fetch('/api/immich/smart-search', {
-      method: 'POST',
-      headers: {'Content-Type':'application/json'},
-      body: JSON.stringify({ query: q, size: 250, page: state.searchPage, personId: state.recentActivePerson, ...categorizeChips() })
-    });
-    const data = await r.json();
-    const newItems = data.assets || [];
-    state.searchTotal = data.total || newItems.length;
+    const data = await searchEachFilter('/api/immich/smart-search', { query: q, size: 250, page: state.searchPage, personId: state.recentActivePerson });
+    if (state.recentSearchGen !== sgen) return; // a newer search took over
+    const newItems = append ? data.assets.filter(a => !state.recentSmartResults.some(b => b.id === a.id)) : data.assets;
+    state.searchTotal = data.assets.length;
     absorbAssetMeta(newItems);
     state.recentSmartResults = append ? [...state.recentSmartResults, ...newItems] : newItems;
     if (state.recentGen !== gen || state.recentSearchGen !== sgen) return; // navigated away or cleared mid-search; don't repaint
@@ -643,19 +736,20 @@ async function runSmartSearch(q, append = false) {
     loadRecentMetaBatch(newItems.map(a => a.id));
     const loadMoreBtn = document.getElementById('load-more-btn');
     if (loadMoreBtn) {
-      loadMoreBtn.style.display = newItems.length === 250 ? 'block' : 'none';
+      loadMoreBtn.style.display = data.assets.length >= 250 ? 'block' : 'none';
       loadMoreBtn.onclick = () => {
         state.searchPage++;
         runSmartSearch(state.searchQuery, true);
       };
     }
   } catch(e) {
+    if (state.recentSearchGen !== sgen) return;
     grid.innerHTML = '<div class="loading">Smart search failed.</div>';
   }
 }
 
 function applyRecentFilters() {
-  const q = (document.getElementById('recent-search')?.value || '').toLowerCase();
+  const q = recentSearchText().toLowerCase();
   const chips = state.recentActiveChips;
   if (state.recentUnnamedOnly) {
     // Text and Camera/Lens/State/City narrow the "Not yet named" list here, on
@@ -663,7 +757,7 @@ function applyRecentFilters() {
     const list = (state.recentUnnamedItems || []).filter(a => {
       const meta = state.recentMeta[a.id] || {};
       const searchable = [a.originalFileName, meta.description, meta.model, meta.lens, meta.city, meta.state].join(' ').toLowerCase();
-      return (!q.trim() || searchable.includes(q.trim())) && [...chips].every(c => searchable.includes(c.toLowerCase()));
+      return (!q.trim() || searchable.includes(q.trim())) && matchesRecentChips(searchable);
     });
     state.recentSmartResults = sortRecentResults(list);
     const loadMoreBtn = document.getElementById('load-more-btn');
@@ -692,9 +786,7 @@ function applyRecentFilters() {
         meta.state
       ].join(' ').toLowerCase();
       const matchesQ = !q || searchable.includes(q);
-      // AND logic — must match ALL active chips
-      const matchesChips = chips.size === 0 || [...chips].every(c => searchable.includes(c.toLowerCase()));
-      return matchesQ && matchesChips;
+      return matchesQ && matchesRecentChips(searchable);
     });
   }
   // No client-side sort. The server already sorts by `sort` and `dir` query params,
@@ -750,6 +842,52 @@ function toggleSortPopup(popupId = 'sort-popup', backdropId = 'sort-backdrop') {
   else closeSortPopup(popupId, backdropId);
 }
 
+// One Camera/Lens/State/City/Film filter: a head button that opens a checklist.
+// The rows are only rebuilt when the values change, so ticking one keeps the
+// list's scroll position and whatever is typed in its filter box.
+function renderFilterList(id, values, label, building) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const head = el.querySelector('.filter-list-head');
+  const rows = el.querySelector('.filter-list-rows');
+  const sig = JSON.stringify(values);
+  if (el.dataset.sig !== sig) {
+    el.dataset.sig = sig;
+    rows.replaceChildren(...values.map(v => {
+      const row = document.createElement('label');
+      row.className = 'filter-list-row';
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.value = v;
+      const text = document.createElement('span');
+      text.textContent = v;
+      row.append(box, text);
+      return row;
+    }));
+    el.querySelector('.filter-list-find').style.display = values.length > 8 ? '' : 'none';
+  }
+  rows.querySelectorAll('input').forEach(b => { b.checked = state.recentActiveChips.has(b.value); });
+  const on = values.filter(v => state.recentActiveChips.has(v));
+  head.disabled = !values.length;
+  head.classList.toggle('active', on.length > 0);
+  head.textContent = !values.length ? (building ? 'Building index…' : 'None found')
+    : on.length > 1 ? `${on.length} ${label}: ${on.join(', ')}` : on[0] || `All ${label}`;
+  el.querySelector('.filter-list-none').style.display = on.length ? '' : 'none';
+}
+function wireFilterList(id, category) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const panel = el.querySelector('.filter-list-panel');
+  const find = el.querySelector('.filter-list-find');
+  el.querySelector('.filter-list-head').addEventListener('click', () => { panel.hidden = !panel.hidden; });
+  el.querySelector('.filter-list-none').addEventListener('click', () => clearFilterCategory(category));
+  el.querySelector('.filter-list-rows').addEventListener('change', e => toggleFilterValue(e.target.value, e.target.checked));
+  find.addEventListener('input', () => {
+    const q = find.value.trim().toLowerCase();
+    el.querySelectorAll('.filter-list-row').forEach(r => { r.style.display = r.textContent.toLowerCase().includes(q) ? '' : 'none'; });
+  });
+}
+
 function updateRecentFilterChips() {
   const opts = state.filterOptions || {};
   const cameras = opts.cameras || [];
@@ -759,31 +897,11 @@ function updateRecentFilterChips() {
   const films = opts.films || [];
   const people = opts.people || [];
   const building = opts.building;
-  // Camera/Lens/State/City are single-select dropdowns (Immich-style) — each
-  // category holds at most one active value in state.recentActiveChips, so
-  // picking a new value just swaps out any prior value from that category.
-  const populateDropdown = (id, values, label) => {
-    const el = document.getElementById(id);
-    if (!el) return;
-    if (!values.length) {
-      el.innerHTML = `<option value="">${building ? 'Building index…' : 'None found'}</option>`;
-      el.disabled = true;
-      return;
-    }
-    el.disabled = false;
-    const known = new Set(values);
-    const current = [...state.recentActiveChips].find(v => known.has(v)) || '';
-    const optsHtml = values.map(v => {
-      const safe = String(v).replace(/"/g, '&quot;');
-      return `<option value="${safe}"${v === current ? ' selected' : ''}>${v}</option>`;
-    }).join('');
-    el.innerHTML = `<option value="">All ${label}</option>${optsHtml}`;
-  };
-  populateDropdown('filter-camera', cameras, 'cameras');
-  populateDropdown('filter-lens', lenses, 'lenses');
-  populateDropdown('filter-state', states, 'states');
-  populateDropdown('filter-city', cities, 'cities');
-  populateDropdown('filter-film', films, 'films');
+  renderFilterList('filter-camera', cameras, 'cameras', building);
+  renderFilterList('filter-lens', lenses, 'lenses', building);
+  renderFilterList('filter-state', states, 'states', building);
+  renderFilterList('filter-city', cities, 'cities', building);
+  renderFilterList('filter-film', films, 'films', building);
   // Avatar-grid person picker (mirrors Immich's People search panel) — face
   // thumbnail via the /api/immich/person-thumb proxy, with an initials
   // fallback shown until the image loads (or if the person has no face
@@ -870,6 +988,9 @@ async function searchByImmichTag(tagName) {
   if (typeof updateRecentFilterChips === 'function') updateRecentFilterChips();
   const searchBox = document.getElementById('recent-search');
   if (searchBox) searchBox.value = '';
+  state.recentRanText = '';
+  state.recentSearchGen++;
+  updateActiveChipLabel();
 
   const grid = document.getElementById('recent-grid');
   if (grid) grid.innerHTML = `<div class="loading">Searching tag "${tagName}"…</div>`;
@@ -966,7 +1087,7 @@ function setUnnamedOnly(on, { rerun = true } = {}) {
   if (on) { loadUnnamedFaces(); return; }
   state.recentSmartResults = [];
   if (!rerun) return;
-  const q = (document.getElementById('recent-search')?.value || '').trim();
+  const q = recentSearchText();
   if (q) { state.searchMode === 'smart' ? runSmartSearch(q) : runTextSearch(q); }
   else if (state.recentActiveChips.size) runMultiChipSearch([...state.recentActiveChips]);
   else applyRecentFilters();
@@ -975,7 +1096,7 @@ function setUnnamedOnly(on, { rerun = true } = {}) {
 // Re-run whatever the search box, filters and person currently ask for.
 function rerunRecentSearch() {
   state.recentSmartResults = [];
-  const q = (document.getElementById('recent-search')?.value || '').trim();
+  const q = recentSearchText();
   if (q) { state.searchMode === 'smart' ? runSmartSearch(q) : runTextSearch(q); }
   else if (state.recentActiveChips.size || state.recentActivePerson) runMultiChipSearch([...state.recentActiveChips], state.recentActivePerson);
   else applyRecentFilters();
@@ -1329,7 +1450,7 @@ async function searchByPerson(personId, name) {
   state.recentActivePerson = state.recentActivePerson === personId ? null : personId;
   updateRecentFilterChips();
   updateActiveChipLabel();
-  const q = (document.getElementById('recent-search')?.value || '').trim();
+  const q = recentSearchText();
   if (!state.recentActivePerson) {
     state.recentSmartResults = [];
     if (q) {
@@ -1352,7 +1473,9 @@ async function searchByPerson(personId, name) {
     runMultiChipSearch([...state.recentActiveChips], state.recentActivePerson);
     return;
   }
-  const gen = state.recentGen, sgen = state.recentSearchGen;
+  const gen = state.recentGen, sgen = ++state.recentSearchGen;
+  state.recentRanText = '';
+  state.recentSearching = true;
   const grid = document.getElementById('recent-grid');
   grid.innerHTML = '<div class="loading">Searching...</div>';
   try {
@@ -1362,6 +1485,7 @@ async function searchByPerson(personId, name) {
       body: JSON.stringify({ personId, size: 250 })
     });
     const data = await r.json();
+    if (state.recentSearchGen !== sgen) return; // a newer search took over
     state.recentSmartResults = data.assets || [];
     absorbAssetMeta(state.recentSmartResults);
     if (state.recentGen !== gen || state.recentSearchGen !== sgen) return; // navigated away or cleared mid-search; don't repaint
@@ -1382,58 +1506,60 @@ async function searchByPerson(personId, name) {
       };
     }
   } catch(e) {
+    if (state.recentSearchGen !== sgen) return;
     grid.innerHTML = '<div class="loading">Search failed.</div>';
   }
 }
 
 
 
+// Active filter values per category, keyed by the field the search endpoints take.
 function categorizeChips() {
   const chips = [...state.recentActiveChips];
   const opts = state.filterOptions || {};
-  const cameraSet = new Set(opts.cameras || []);
-  const lensSet = new Set(opts.lenses || []);
-  const citySet = new Set(opts.cities || []);
-  const stateSet = new Set(opts.states || []);
-  const filmSet = new Set(opts.films || []);
-  return {
-    model: chips.find(c => cameraSet.has(c)),
-    lensModel: chips.find(c => lensSet.has(c)),
-    city: chips.find(c => citySet.has(c)),
-    state: chips.find(c => stateSet.has(c)),
-    film: chips.find(c => filmSet.has(c))
-  };
+  const pick = category => { const known = new Set(opts[category] || []); return chips.filter(c => known.has(c)); };
+  return { model: pick('cameras'), lensModel: pick('lenses'), city: pick('cities'), state: pick('states'), film: pick('films') };
+}
+// Any of the ticked values within a category, and every category that has one.
+function matchesRecentChips(searchable) {
+  return Object.values(categorizeChips()).every(vals => !vals.length || vals.some(v => searchable.includes(v.toLowerCase())));
 }
 
-// Camera/Lens/State/City filter dropdowns (single-select per category) —
-// picking a new value replaces any prior value from that same category in
-// state.recentActiveChips, then re-runs the same search dispatch the old
-// multi-toggle chips used.
-// category matches a state.filterOptions key: 'cameras'|'lenses'|'states'|'cities'.
-function setFilterDropdown(category, val) {
-  const known = new Set((state.filterOptions || {})[category] || []);
-  for (const v of [...state.recentActiveChips]) {
-    if (known.has(v)) state.recentActiveChips.delete(v);
-  }
-  if (val) state.recentActiveChips.add(val);
+// Tick or untick one filter value. Any number per category: two films show
+// photos on either; a film and a lens show photos matching both.
+function toggleFilterValue(val, on) {
+  if (on) state.recentActiveChips.add(val);
+  else state.recentActiveChips.delete(val);
+  recentFiltersChanged();
+}
+function clearFilterCategory(category) {
+  for (const v of (state.filterOptions || {})[category] || []) state.recentActiveChips.delete(v);
+  recentFiltersChanged();
+}
+function recentFiltersChanged() {
   updateActiveChipLabel();
   updateRecentFilterChips();
   if (state.recentUnnamedOnly) { applyRecentFilters(); return; }
-  const chips = [...state.recentActiveChips];
-  const q = (document.getElementById('recent-search')?.value || '').trim();
-  if (q) {
-    // Query present — smart/text search composes personId + chips via categorizeChips
-    if (state.searchMode === 'smart') runSmartSearch(q);
-    else runTextSearch(q);
-  } else if (chips.length === 0 && !state.recentActivePerson) {
-    state.recentSmartResults = [];
-    applyRecentFilters();
-  } else {
-    // Chips and/or person (no query) — combined search
-    runMultiChipSearch(chips, state.recentActivePerson);
-  }
+  // Short pause so ticking several in a row is one search, not one each.
+  clearTimeout(smartSearchTimer);
+  smartSearchTimer = setTimeout(() => {
+    const q = recentSearchText();
+    if (q) {
+      if (state.searchMode === 'smart') runSmartSearch(q);
+      else runTextSearch(q);
+    } else if (state.recentActiveChips.size || state.recentActivePerson) {
+      runMultiChipSearch([...state.recentActiveChips], state.recentActivePerson);
+    } else {
+      state.recentSearchGen++;
+      state.recentRanText = '';
+      state.recentSmartResults = [];
+      applyRecentFilters();
+      pointLoadMoreAtFeed();
+    }
+  }, 350);
 }
 
+// What's narrowing the Analog grid, under the search box. Tap one to remove it.
 function updateActiveChipLabel() {
   const label = document.getElementById('active-chip-label');
   if (!label) return;
@@ -1441,13 +1567,40 @@ function updateActiveChipLabel() {
   if (state.recentActivePerson) {
     const people = (state.filterOptions && state.filterOptions.people) || [];
     const p = people.find(x => x.id === state.recentActivePerson);
-    if (p) parts.push('👤 ' + (p.name || 'Unnamed'));
+    if (p) parts.push(['person', p.id, '👤 ' + (p.name || 'Unnamed')]);
   }
-  if (state.recentUnnamedOnly) parts.push('👤 Not yet named');
-  if (state.recentHideNamed) parts.push('Hiding named');
-  parts.push(...[...state.recentActiveChips]);
-  label.textContent = parts.join(' · ');
+  if (state.recentUnnamedOnly) parts.push(['unnamed', '', '👤 Not yet named']);
+  if (state.recentHideNamed) parts.push(['hidenamed', '', 'Hiding named']);
+  for (const v of state.recentActiveChips) parts.push(['value', v, v]);
+  for (const x of recentExclusions()) {
+    const names = x.albums.map(a => a.title);
+    parts.push(['album', x.word, !state.albumsLoaded ? `Not in: ${x.word.slice(1)}`
+      : names.length ? `Not in: ${names.slice(0, 3).join(', ')}${names.length > 3 ? ` +${names.length - 3}` : ''}`
+      : `No album “${x.word.slice(1)}”`]);
+  }
+  label.replaceChildren(...parts.map(([kind, val, text]) => {
+    const b = document.createElement('button');
+    b.className = 'active-filter-chip';
+    b.dataset.action = 'removeRecentFilter';
+    b.dataset.kind = kind;
+    b.dataset.val = val;
+    b.title = 'Remove';
+    b.textContent = text + ' ✕';
+    return b;
+  }));
   updateRecentClearButton();
+}
+function removeRecentFilter(kind, val) {
+  if (kind === 'person') searchByPerson(val);
+  else if (kind === 'unnamed') setUnnamedOnly(false);
+  else if (kind === 'hidenamed') setHideNamed(false);
+  else if (kind === 'value') toggleFilterValue(val, false);
+  else if (kind === 'album') {
+    const el = document.getElementById('recent-search');
+    const { text, not } = splitRecentQuery(el.value);
+    el.value = [text, ...not.filter(w => w !== val)].filter(Boolean).join(' ');
+    handleRecentSearch(el.value);
+  }
 }
 
 // The ✕ in Analog's search box clears text, chips and person, so show it
@@ -1477,6 +1630,7 @@ function resetRecentSearch() {
   state.recentHideNamed = false;
   syncHideNamedButton();
   state.searchQuery = '';
+  state.recentRanText = '';
   // The People name filter ("zach") too, or the grid keeps showing just the
   // matching faces and looks as if that person is still selected. The album
   // views' resetImmichFilters already does this.
@@ -1488,6 +1642,11 @@ function resetRecentSearch() {
   updateRecentFilterChips();
   updateActiveChipLabel();
   applyRecentFilters();
+  pointLoadMoreAtFeed();
+}
+
+// A search re-points Load More at its own next page; hand it back to the feed.
+function pointLoadMoreAtFeed() {
   const loadMoreBtn = document.getElementById('load-more-btn');
   if (loadMoreBtn) {
     const n = (state.recentItems || []).length;
@@ -1583,7 +1742,32 @@ async function checkNamed(ids, { fresh = false } = {}) {
 let _lastGridItems = [];
 function renderRecentGrid(items) {
   _lastGridItems = items || [];
-  if (!state.recentHideNamed) return renderRecentGridRaw(_lastGridItems);
+  state.recentSearching = false;
+  const exclusions = recentExclusions();
+  let kept = _lastGridItems;
+  if (exclusions.length) {
+    const say = msg => {
+      state.displayedItems = [];
+      document.getElementById('recent-grid').innerHTML = `<div class="loading">${escapeFaceText(msg)}</div>`;
+    };
+    if (!state.albumsLoaded) {
+      const forItems = _lastGridItems;
+      say('Loading albums…');
+      ensureAlbumsLoaded().then(ok => {
+        updateActiveChipLabel();
+        if (_lastGridItems !== forItems) return;
+        if (ok) renderRecentGrid(forItems); else say('Could not load your albums, so nothing can be left out yet.');
+      });
+      return;
+    }
+    // Better to say so than to show everything as "not in" a mistyped album.
+    const unknown = exclusions.find(x => !x.albums.length);
+    if (unknown) { say(`No album matches “${unknown.word.slice(1)}”.`); return; }
+    kept = withoutExcluded(_lastGridItems, exclusions);
+    fillAfterExclusion();
+    if (!kept.length) { say(_lastGridItems.length ? 'Every photo here is already in that album.' : 'No photos.'); return; }
+  }
+  if (!state.recentHideNamed) return renderRecentGridRaw(kept);
   if (namedCheck.recheck) {
     namedCheck.recheck = false;
     const forItems = _lastGridItems;
@@ -1594,8 +1778,8 @@ function renderRecentGrid(items) {
       }).catch(() => {});
     }
   }
-  const unchecked = _lastGridItems.filter(a => !namedCheck.checked.has(a.id)).map(a => a.id);
-  const shown = _lastGridItems.filter(a => namedCheck.checked.has(a.id) && !namedCheck.named.has(a.id));
+  const unchecked = kept.filter(a => !namedCheck.checked.has(a.id)).map(a => a.id);
+  const shown = kept.filter(a => namedCheck.checked.has(a.id) && !namedCheck.named.has(a.id));
   const grid = document.getElementById('recent-grid');
   if (unchecked.length) {
     const forItems = _lastGridItems;
@@ -1679,6 +1863,9 @@ function goBackFromDetail() {
   } else if (state.unnamedDirty && state.recentHideNamed && prev === 'recent-view') {
     state.unnamedDirty = false;
     renderRecentGrid(_lastGridItems);
+  } else if (prev === 'recent-view' && state.albumsLoaded && recentExclusions().length
+      && withoutExcluded(state.displayedItems, recentExclusions()).length !== state.displayedItems.length) {
+    renderRecentGrid(_lastGridItems); // added to a left-out album while it was open
   }
 }
 
@@ -2367,9 +2554,10 @@ document.addEventListener('wheel', e => {
   const inPrintDetail = document.getElementById('detail-view').classList.contains('active');
   if (!inRecent && !inPrintDetail) return;
   if (state.fullscreenOpen) return;
-  // Only trigger on the image side (detail-left), not the scrollable right panel
-  const left = document.querySelector('.detail-left');
-  if (left && left.contains(e.target)) {
+  // Only trigger on the image side (detail-left), not the scrollable right panel.
+  // Use closest(), not querySelector: Prints and Library each have a .detail-left,
+  // and the hidden Library one stays in the DOM (first) after a photo is opened.
+  if (e.target.closest('.detail-left')) {
     wheelAccum += e.deltaY;
     if (wheelAccum < -80 && Math.abs(e.deltaX) < 40) {
       wheelAccum = 0;
@@ -4599,8 +4787,8 @@ async function showDetail(printId, navGen) {
           ${s.paperSize ? `<span class="session-tag">${s.paperSize} paper</span>` : ''}
           ${s.developer ? `<span class="session-tag">Developer: ${s.developer}</span>` : ''}
         </div>
-        ${s.dodgeBurn ? `<div class="session-notes">${s.dodgeBurn}</div>` : ''}
-        ${s.notes ? `<div class="session-notes" style="margin-top:0.5rem;border-color:var(--border);color:var(--text-dim)">${s.notes}</div>` : ''}
+        ${s.dodgeBurn ? `<div class="session-notes">${notesToHtml(s.dodgeBurn)}</div>` : ''}
+        ${s.notes ? `<div class="session-notes" style="margin-top:0.5rem;border-color:var(--border);color:var(--text-dim)">${notesToHtml(s.notes)}</div>` : ''}
         <div class="session-actions">
           <button class="btn btn-ghost btn-sm" data-action="editSession" data-id="${s.id}">Edit</button>
           <button class="btn btn-danger btn-sm" data-action="deleteSession" data-id="${s.id}">Delete</button>
@@ -4874,8 +5062,8 @@ function editSession(sessionId) {
   setPaperValue(s.paper);
   document.getElementById('s-paper-size').value = s.paperSize || '';
   document.getElementById('s-developer').value = s.developer || '';
-  document.getElementById('s-dodgeburn').value = s.dodgeBurn || '';
-  document.getElementById('s-notes').value = s.notes || '';
+  document.getElementById('s-dodgeburn').value = notesToText(s.dodgeBurn);
+  document.getElementById('s-notes').value = notesToText(s.notes);
   if (s.technique === 'Split Grade') {
     setTechnique('split');
     document.getElementById('s-fstop-split').value = s.fStop || '';
@@ -5131,6 +5319,16 @@ function updateTagsDisplay(print) {
 // (real Immich tags, via /api/library-tags/:id/add — see server.js) —
 // state.currentGeneratedCtx.kind ('prints' | 'library') tells addSuggestedTag
 // and useSuggestedTitle which write path to use.
+// Session notes / dodge-burn: Return in the textarea = line break on the card.
+// Older records store '<br>' (often followed by '\n'); count that pair as one break.
+function notesToHtml(s) {
+  return String(s || '').replace(/<br\s*\/?>[ \t]*\r?\n/gi, '<br>').replace(/\r?\n/g, '<br>');
+}
+// Edit form: show stored '<br>' tags as plain lines, so saving writes newlines.
+function notesToText(s) {
+  return String(s || '').replace(/<br\s*\/?>[ \t]*(\r?\n)?/gi, '\n');
+}
+
 function escapeHtmlLite(s) {
   return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
@@ -6158,11 +6356,11 @@ function wireListeners() {
   w('people-filter-input', 'input', () => filterPeopleChips());
   w('btn-unnamed-faces', 'click', () => setUnnamedOnly(!state.recentUnnamedOnly));
   w('btn-hide-named', 'click', () => setHideNamed(!state.recentHideNamed));
-  w('filter-camera', 'change', (e) => setFilterDropdown('cameras', e.target.value));
-  w('filter-lens', 'change', (e) => setFilterDropdown('lenses', e.target.value));
-  w('filter-state', 'change', (e) => setFilterDropdown('states', e.target.value));
-  w('filter-city', 'change', (e) => setFilterDropdown('cities', e.target.value));
-  w('filter-film', 'change', (e) => setFilterDropdown('films', e.target.value));
+  wireFilterList('filter-camera', 'cameras');
+  wireFilterList('filter-lens', 'lenses');
+  wireFilterList('filter-state', 'states');
+  wireFilterList('filter-city', 'cities');
+  wireFilterList('filter-film', 'films');
   w('filters-done-btn', 'click', closeRecentFilterPopup);
   w('btn-clear-chips', 'click', () => { clearRecentChip(); closeRecentFilterPopup(); });
 
@@ -6398,6 +6596,7 @@ document.addEventListener('click', (e) => {
     case 'searchByPerson': searchByPerson(id, el.dataset.name); break;
     case 'searchByImmichTag': searchByImmichTag(el.dataset.tag); break;
     case 'clearRecentSearch': clearRecentSearch(); break;
+    case 'removeRecentFilter': removeRecentFilter(el.dataset.kind, val); break;
     case 'editFace': editFace(id); break;
     case 'saveFace': saveFaceName(id); break;
     case 'hideFace': hideFace(id); break;

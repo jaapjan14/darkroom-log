@@ -15,6 +15,18 @@ header, optional slideshow, and pinch-zoom on every photo. No login required for
 
 ![Public album with branded header](screenshots/03-public-album.png)
 
+## What's new in v1.5.149–151
+
+- **Find photos that aren't in an album.** Type `!lomography` in the Analog search to leave out everything already in that Darkroom album. Combine it with search text, filters or more albums: `mamiya !lomography !rangefinderforum`. Case, spaces and partial names are fine.
+- **Tick several filters at once.** Camera, Lens, State, City and Film are checklists now, so you can search two film stocks and three lenses together. Active filters show as chips under the search box; tap one to remove it.
+- **Return makes a line break** in a session's Dodge/Burn and Notes boxes.
+- **Fixed:** the two-finger trackpad swipe closes a print again; a slow earlier search can't overwrite a newer one; Load More no longer disappears when several searches are merged.
+
+## What's new in v1.5.147–148
+
+- **Developer on print sessions.** A Developer box under Paper Size (e.g. `Ilford Multigrade 1+9`), shown as a chip on the session card and copied to new sessions from the print's latest one. Needs a container restart.
+- **Olympus Zuiko lens hashtags.** Zuiko 28mm, 35mm, 50mm and 200mm now get proper tags (`#zuiko28` … `#zuiko200`); the old misspelled "Zukio" names map to the same tags.
+
 ## What's new in v1.5.143–146
 
 Print sessions for a color-head enlarger, plus paper size.
