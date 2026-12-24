@@ -1177,6 +1177,31 @@ const THUMB_CACHE_DIR = '/data/thumb-cache';
 try { fs.mkdirSync(SHARE_CACHE_DIR, { recursive: true }); } catch(e) {}
 try { fs.mkdirSync(THUMB_CACHE_DIR, { recursive: true }); } catch(e) {}
 
+// The share cache only ever grew. Once at start and once a day, drop resized
+// copies nobody has asked for in 90 days; they are remade on the next request.
+// Only files with the exact cache name are touched.
+const SHARE_CACHE_MAX_AGE_DAYS = 90;
+const SHARE_CACHE_NAME = /^[0-9a-f-]{36}-(small|medium|large|forum)-\d+\.jpg$/;
+async function pruneShareCache() {
+  const cutoff = Date.now() - SHARE_CACHE_MAX_AGE_DAYS * 24 * 60 * 60 * 1000;
+  let removed = 0, bytes = 0;
+  try {
+    for (const name of await fs.promises.readdir(SHARE_CACHE_DIR)) {
+      if (!SHARE_CACHE_NAME.test(name)) continue;
+      const file = path.join(SHARE_CACHE_DIR, name);
+      try {
+        const st = await fs.promises.stat(file);
+        if (!st.isFile() || st.mtimeMs >= cutoff) continue;
+        await fs.promises.unlink(file);
+        removed++; bytes += st.size;
+      } catch (e) { console.error('share cache: could not remove', name, e.message); }
+    }
+    if (removed) console.log(`share cache: removed ${removed} files unused for ${SHARE_CACHE_MAX_AGE_DAYS} days (${(bytes / 1048576).toFixed(0)} MB)`);
+  } catch (e) { console.error('share cache cleanup failed:', e.message); }
+}
+setTimeout(pruneShareCache, 60 * 1000).unref();
+setInterval(pruneShareCache, 24 * 60 * 60 * 1000).unref();
+
 // Returns the asset's updatedAt as a compact filename-safe string (or null on error).
 async function _shareCacheTagFor(assetId) {
   try {
@@ -1227,6 +1252,8 @@ app.get('/api/immich/download/:id', requireAuth, async (req, res) => {
     : null;
 
   if (cachePath && fs.existsSync(cachePath)) {
+    const now = new Date();
+    fs.promises.utimes(cachePath, now, now).catch(() => {}); // still in use: keep it another 90 days
     res.set('Content-Type', 'image/jpeg');
     res.set('X-Cache', 'HIT');
     return res.sendFile(cachePath);

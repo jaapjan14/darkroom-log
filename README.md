@@ -15,6 +15,14 @@ header, optional slideshow, and pinch-zoom on every photo. No login required for
 
 ![Public album with branded header](screenshots/03-public-album.png)
 
+## What's new in v1.5.156
+
+- **Security: dependency updates.** `body-parser`, `multer`, `qs` and `semver` updated to versions without the published denial-of-service advisories; `npm audit` reports no known vulnerabilities. No application code changed. Needs a container restart.
+
+## What's new in v1.5.155
+
+- **The share cache cleans up after itself.** Resized copies made for downloads and shares (`/data/share-cache`) are now removed when nothing has used them for 90 days, a minute after start and once a day. They are remade on demand. Needs a container restart.
+
 ## What's new in v1.5.154
 
 - **Security: no built-in session secret.** If `SESSION_SECRET` isn't set, the server makes a random one at each start instead of using a fixed value from the public source. Setups that set their own are unaffected. Needs a container restart.

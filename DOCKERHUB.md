@@ -19,6 +19,14 @@ header, optional slideshow, and pinch-zoom on every photo. No login required for
 
 **Immich compatibility:** actively run in production against **Immich v3.4.3** (upgraded 2026-12-23). Talks to Immich entirely through its REST API (asset/search/album/tag endpoints), so it isn't tied to Immich's internal ML/vector-search backend — the v3 migration (pgvecto.rs → VectorChord) needed no changes on Darkroom's side. Not tested against Immich versions older than v3. Immich v4.0.1 was checked by reading its API and source, not by running against it: the calls this app makes are still accepted. The flat search fields it uses are deprecated since Immich v3.2.0 but still work in v4.
 
+## What's new in v1.5.156
+
+- **Security: dependency updates.** `body-parser`, `multer`, `qs` and `semver` updated to versions without the published denial-of-service advisories; `npm audit` reports no known vulnerabilities. No application code changed. Needs a container restart.
+
+## What's new in v1.5.155
+
+- **The share cache cleans up after itself.** Resized copies made for downloads and shares (`/data/share-cache`) are now removed when nothing has used them for 90 days, a minute after start and once a day. They are remade on demand. Needs a container restart.
+
 ## What's new in v1.5.154
 
 - **Security: no built-in session secret.** If `SESSION_SECRET` isn't set, the server makes a random one at each start instead of using a fixed value from the public source. Setups that set their own are unaffected. Needs a container restart.
@@ -173,18 +181,6 @@ Reliability fixes for album browsing and the Library grid, plus a forum-friendly
 - **Upload-date sort default restored** — the Library again defaults to Upload Date with a full sweep and a working Load More, instead of a narrow 7-day window.
 
 Older changes are in the [changelog](https://github.com/jaapjan14/darkroom-log/blob/main/CHANGELOG.md).
-
-## What's new in v1.5
-
-- **In-Albums chips on every print and Recent photo** — see at a glance which Darkroom albums each image is in; click to jump straight to the album.
-- **Public album detail view** — tapping a thumbnail in `/album/<slug>` opens a library-style two-column layout with EXIF (description, date, camera, lens, location), separate from the fullscreen Ken Burns slideshow.
-- **Pinch-zoom fullscreen viewer** — public album fullscreen is now image-only with 1×–5× pinch, pan-when-zoomed, double-tap toggle, swipe-down to close. Trackpad two-finger swipe-up also closes.
-- **Album metadata API** — expanded `/api/public/photo/:id` returns full EXIF (make, model, lens, focal length, shutter, aperture, ISO, date, city/state/country) for the public viewer. GPS lat/long never leave the server.
-- **Mobile Load More smoothness** — fixed cumulative scroll drift across multi-page library loads; fast-path append now keeps the DOM above untouched.
-- **Session arrow-key fix** — opening "+ Session" no longer leaks left/right arrows into print navigation, so sessions can't accidentally land on the wrong print.
-- **Lazy-loaded albums** — opening a print or Recent photo before visiting the Albums tab no longer silently shows zero album chips; albums fetch on demand.
-
-See [CHANGELOG](https://github.com/jaapjan14/darkroom-log/blob/main/CHANGELOG.md) for full version history.
 
 ## Quick start
 

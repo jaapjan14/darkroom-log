@@ -1,5 +1,25 @@
 # Changelog
 
+## v1.5.156 (2026-12-24)
+
+### Security: dependency updates
+
+- Updated `body-parser` (1.20.8 → 1.20.9), `multer` (2.4.0 → 2.5.0), `qs` (6.16.0 → 6.16.3) and `semver` (7.8.5 → 7.8.6). All four had published denial-of-service advisories; `npm audit` now reports no known vulnerabilities. The `body-parser` one was reachable without login on the public site; the others I couldn't see a trigger for in how the app is used, but the same update covers them.
+- No application code changed — `package.json` and `package-lock.json` only. Needs a container restart (reinstalls dependencies).
+
+## v1.5.155 (2026-12-24)
+
+### Changed: the share cache cleans up after itself
+
+- Resized copies made for downloads and shares (`/data/share-cache`) were never removed. A minute after start and once a day, copies nobody has asked for in 90 days are now deleted. They are remade when needed. Using a copy keeps it another 90 days.
+- Only files with the exact cache name pattern are touched. Originals live in Immich and aren't involved.
+- Server change (`server.js`), so it needs a container restart. No client change.
+
+### Housekeeping (NAS only)
+
+- Old code backups moved out of the app folder to `Containers/darkroom-archive/`: every `*.bak*` in `public/` (they were reachable by URL), four unused April files, code backups older than 30 days, and the `darkroom-backup-1.5.x` folders. `/data` backups stay where they are.
+- Backups for this version: `Containers/darkroom-archive/pre-1.5.155/`.
+
 ## v1.5.154 (2026-12-23)
 
 ### Security: no built-in session secret
