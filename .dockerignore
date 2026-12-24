@@ -1,0 +1,8 @@
+.git
+*.bak*
+public/*.bak*
+node_modules
+data
+*.md
+!README.md
+screenshots
