@@ -17,7 +17,14 @@ header, optional slideshow, and pinch-zoom on every photo. No login required for
 
 **Source:** https://github.com/jaapjan14/darkroom-log
 
-**Immich compatibility:** actively run in production against **Immich v3.4.1** (upgraded 2026-11-12, audited clean against this image). Talks to Immich entirely through its REST API (asset/search/album/tag endpoints), so it isn't tied to Immich's internal ML/vector-search backend — the v3 migration (pgvecto.rs → VectorChord) needed no changes on Darkroom's side. Not tested against Immich versions older than v3. Note: Immich v3.2.0 formally deprecated the "flat" search endpoints this app's Immich integration is built on, with removal planned for a future Immich v4 — no impact today, but a v4 upgrade will require a search-layer rewrite here.
+**Immich compatibility:** actively run in production against **Immich v3.4.3** (upgraded 2026-12-23). Talks to Immich entirely through its REST API (asset/search/album/tag endpoints), so it isn't tied to Immich's internal ML/vector-search backend — the v3 migration (pgvecto.rs → VectorChord) needed no changes on Darkroom's side. Not tested against Immich versions older than v3. Immich v4.0.1 was checked by reading its API and source, not by running against it: the calls this app makes are still accepted. The flat search fields it uses are deprecated since Immich v3.2.0 but still work in v4.
+
+## What's new in v1.5.152–153
+
+- **Hide any unnamed face.** Hide used to show only when Immich had grouped a face with others, which left out most passing strangers. Now every unnamed face has it, and a photo with two or more gets **Hide all unnamed**. Immich can only hide a person, not a face, so an ungrouped face gets a nameless, hidden person of its own.
+- **Unhide without opening Immich.** The People row shows "2 hidden"; click it, then click a face to bring it back.
+- **Ready for Immich v5.** Archive, restore and hide/rename people use `PATCH`, which Immich v3 and v4 also accept; v5 drops `PUT` there.
+- Needs a container restart.
 
 ## What's new in v1.5.149–151
 

@@ -1,5 +1,26 @@
 # Changelog
 
+## v1.5.153 (2026-12-23)
+
+### Added: Hide any unnamed face, and undo it here
+
+- **Hide** now shows for every unnamed face. Before, it only showed when Immich had grouped the face with others, which left out most passing strangers (283 faces on 175 photos).
+- Immich can only hide a person, not a face, so an ungrouped face gets a nameless, already-hidden person of its own. If Immich later matches another photo to it, that face is hidden too.
+- **Hide all unnamed (N)** in the People row when a photo has two or more unnamed faces.
+- **N hidden** in the People row shows the photo's hidden faces; click one to unhide it. No need to open Immich.
+- New endpoints: `POST /api/immich/assets/:assetId/faces/:faceId/hide` (looks the face up fresh; refuses a named one) and `POST /api/immich/people/:id/unhide`.
+- `app.js?v=315` → `316`; service worker `darkroom-v186` → `darkroom-v187`. Server change, so it needs a container restart.
+- Backups: `*.bak-hideface-20261223` (server.js, app.js, index.html, sw.js, CHANGELOG.md, package.json).
+
+## v1.5.152 (2026-12-23)
+
+### Changed: Ready for Immich v5
+
+- Archive, restore, and hide/unhide/rename a person now use `PATCH` instead of `PUT` on Immich's `/assets` and `/people/{id}` (6 calls). Immich v5 drops `PUT` there; `PATCH` works on v3, v4 and v5. `/faces/{id}`, `/tags/assets`, `/tags/{id}/assets` and `/albums/{id}/assets` stay `PUT`.
+- The unnamed-faces list also counts a person whose name is `null`. Immich v5 returns `null` instead of an empty name.
+- Server change (`server.js`), so it needs a container restart. No client change.
+- Backups: `*.bak-immichpatch-20261223` (server.js, CHANGELOG.md, package.json).
+
 ## v1.5.151 (2026-12-20)
 
 ### Added: `!album` in the Analog search
@@ -28,6 +49,7 @@
 ### Data
 
 - `printSize` on the three 2026-12-20 sprocket panoramas corrected from `6.25x3` to `6.5x3.25` (the easel opening). Backup: `/data/prints.json.bak-2026-12-20e`.
+- Added the 2026-12-23 home RC session (Color Head, 6x4 on 5x7): follow-up sessions on **Tank Drift** (#5, 17s), **Four Walkers, Great Wheel** (#3, 14s) and **Elliott Way Curve** (#3, 13s), and new prints **Pier 62, Overcast** (#3, 13s), **Murmur Over Wires** (#3, 24s + #00 sky burn) and **Hold Me** (#2, 15s test print, in progress). Backup: `/data/prints.json.bak-2026-12-23`.
 
 ## v1.5.150 (2026-12-20)
 

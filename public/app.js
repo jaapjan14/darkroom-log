@@ -1154,7 +1154,7 @@ function faceCropStyle(assetId, box, size) {
   return `background-image:url('${thumbSrc(assetId)}');background-size:${(box.w * k).toFixed(1)}px ${(box.h * k).toFixed(1)}px;background-position:${(-left * k).toFixed(1)}px ${(-top * k).toFixed(1)}px`;
 }
 
-const faceRowState = { assetId: null, faces: [], editing: null, drawn: null };
+const faceRowState = { assetId: null, faces: [], hidden: [], showHidden: false, busy: false, editing: null, drawn: null };
 
 async function loadFacesRow(assetId) {
   const slot = document.getElementById('faces-row-slot');
@@ -1165,8 +1165,11 @@ async function loadFacesRow(assetId) {
     if (!r.ok) throw new Error(data.error || 'Failed');
     const cur = document.getElementById('faces-row-slot');
     if (!cur || cur.dataset.asset !== assetId) return; // moved on to another photo
+    if (faceRowState.assetId !== assetId) faceRowState.showHidden = false;
     faceRowState.assetId = assetId;
     faceRowState.faces = (data.faces || []).filter(f => !(f.person && f.person.isHidden));
+    faceRowState.hidden = (data.faces || []).filter(f => f.person && f.person.isHidden);
+    if (!faceRowState.hidden.length) faceRowState.showHidden = false;
     faceRowState.editing = null;
     stopFaceDrawing();
     renderFacesRow();
@@ -1191,6 +1194,18 @@ function renderFacesRow() {
         <span class="face-crop face-add-icon">+</span>
         <span class="face-label">Add face</span>
       </button>`;
+  // Hidden faces stay out of the way until asked for; clicking one unhides it.
+  const hidden = faceRowState.hidden;
+  const hiddenTiles = faceRowState.showHidden ? `<div class="face-tiles face-tiles-hidden">${hidden.map(f => `<button class="face-tile is-hidden" data-action="unhideFace" data-id="${f.id}" title="Unhide this face">
+        <span class="face-crop" style="${faceCropStyle(faceRowState.assetId, f.box, 52)}"></span>
+        <span class="face-label">Unhide</span>
+      </button>`).join('')}</div>` : '';
+  const unnamedCount = faces.filter(f => !(f.person && f.person.name)).length;
+  const links = [
+    unnamedCount > 1 ? `<button class="face-link" data-action="hideAllFaces" title="Hide every unnamed face on this photo (strangers)">Hide all unnamed (${unnamedCount})</button>` : '',
+    hidden.length ? `<button class="face-link" data-action="toggleHiddenFaces">${faceRowState.showHidden ? 'Close hidden' : `${hidden.length} hidden`}</button>` : '',
+  ].filter(Boolean).join('');
+  const linkRow = links ? `<div class="face-links">${links}<span class="face-editor-msg" id="face-links-msg"></span></div>` : '';
   const open = faces.find(f => f.id === faceRowState.editing);
   let editor = '';
   if (faceRowState.editing === 'new') {
@@ -1220,7 +1235,7 @@ function renderFacesRow() {
         ${group && group.photoCount > 1 ? `<label class="face-group-opt"><input type="checkbox" id="face-whole-group" checked> Name all ${group.photoCount} photos of this face</label>` : ''}
         <div class="face-editor-btns">
           <button class="btn btn-sm" data-action="saveFace" data-id="${open.id}">Save</button>
-          ${group ? `<button class="btn btn-ghost btn-sm" data-action="hideFace" data-id="${open.id}" title="Hide this face in Immich (a stranger)">Hide</button>` : ''}
+          ${open.person && open.person.name ? '' : `<button class="btn btn-ghost btn-sm" data-action="hideFace" data-id="${open.id}" title="Hide this face (a stranger)">Hide</button>`}
           <button class="btn btn-ghost btn-sm" data-action="cancelFace">Cancel</button>
           <span class="face-editor-msg" id="face-editor-msg"></span>
         </div>
@@ -1231,7 +1246,7 @@ function renderFacesRow() {
               <div class="exif-row-icon">👤</div>
               <div class="exif-row-label">People</div>
               <div class="exif-row-value">
-                <div class="face-tiles">${tiles}</div>${editor}
+                <div class="face-tiles">${tiles}</div>${editor}${linkRow}${hiddenTiles}
               </div>
             </div>`;
   const inp = document.getElementById('face-name-input');
@@ -1419,29 +1434,86 @@ async function saveFaceName(faceId) {
 
 async function hideFace(faceId) {
   const face = faceRowState.faces.find(f => f.id === faceId);
-  if (!face || !face.person || face.person.name) return;
+  if (!face || (face.person && face.person.name) || faceRowState.busy) return;
+  const assetId = faceRowState.assetId;
+  faceRowState.busy = true;
   faceEditorMsg('Hiding…');
   try {
-    const r = await fetch(`/api/immich/people/${encodeURIComponent(face.person.id)}/hide`, { method: 'POST' });
-    const data = await r.json();
-    if (!r.ok) throw new Error(data.error || 'Failed');
-    afterFaceChange();
+    await postHideFace(assetId, faceId);
+    afterFaceChange(assetId);
   } catch (e) {
-    faceEditorMsg('Failed: ' + e.message);
+    if (faceRowState.assetId === assetId) faceEditorMsg('Failed: ' + e.message);
+  } finally {
+    faceRowState.busy = false;
+  }
+}
+
+async function postHideFace(assetId, faceId) {
+  const r = await fetch(`/api/immich/assets/${encodeURIComponent(assetId)}/faces/${encodeURIComponent(faceId)}/hide`, { method: 'POST' });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || 'Failed');
+}
+
+function faceLinksMsg(text) {
+  const m = document.getElementById('face-links-msg');
+  if (m) m.textContent = text;
+}
+
+// One at a time: two faces can share a group, and the second is then already
+// hidden. Whatever got hidden before a failure stays hidden and is shown.
+async function hideAllUnnamedFaces() {
+  if (faceRowState.busy) return;
+  const assetId = faceRowState.assetId;
+  const list = faceRowState.faces.filter(f => !(f.person && f.person.name));
+  if (!list.length) return;
+  faceRowState.busy = true;
+  faceLinksMsg('Hiding…');
+  let done = 0, error = null;
+  try {
+    for (const f of list) { await postHideFace(assetId, f.id); done++; }
+  } catch (e) { error = e; }
+  faceRowState.busy = false;
+  if (done) await afterFaceChange(assetId);
+  if (error && faceRowState.assetId === assetId) faceLinksMsg('Failed: ' + error.message);
+}
+
+function toggleHiddenFaces() {
+  faceRowState.showHidden = !faceRowState.showHidden;
+  renderFacesRow();
+}
+
+async function unhideFace(faceId) {
+  const face = faceRowState.hidden.find(f => f.id === faceId);
+  if (!face || faceRowState.busy) return;
+  const assetId = faceRowState.assetId;
+  faceRowState.busy = true;
+  faceLinksMsg('Unhiding…');
+  try {
+    const r = await fetch(`/api/immich/people/${encodeURIComponent(face.person.id)}/unhide`, { method: 'POST' });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || 'Failed');
+    afterFaceChange(assetId);
+  } catch (e) {
+    if (faceRowState.assetId === assetId) faceLinksMsg('Failed: ' + e.message);
+  } finally {
+    faceRowState.busy = false;
   }
 }
 
 // Reload this photo's faces and, shortly after (the server refreshes its
 // people list in the background), the People panel. The "Not yet named" grid
 // is refreshed when you go back to it, so the open photo doesn't jump away.
-function afterFaceChange() {
+// changedAssetId: the photo the change was made on. If you've moved on to
+// another photo meanwhile, its row and any open name box are left alone.
+function afterFaceChange(changedAssetId) {
   state.unnamedDirty = true;
   resetNamedCheck();
+  setTimeout(reloadPeopleOptions, 1500);
   const assetId = faceRowState.assetId;
+  if (changedAssetId && changedAssetId !== assetId) return Promise.resolve();
   faceRowState.editing = null;
   stopFaceDrawing();
-  if (assetId) loadFacesRow(assetId);
-  setTimeout(reloadPeopleOptions, 1500);
+  return assetId ? loadFacesRow(assetId) : Promise.resolve();
 }
 
 async function searchByPerson(personId, name) {
@@ -6600,6 +6672,9 @@ document.addEventListener('click', (e) => {
     case 'editFace': editFace(id); break;
     case 'saveFace': saveFaceName(id); break;
     case 'hideFace': hideFace(id); break;
+    case 'hideAllFaces': hideAllUnnamedFaces(); break;
+    case 'toggleHiddenFaces': toggleHiddenFaces(); break;
+    case 'unhideFace': unhideFace(id); break;
     case 'cancelFace': cancelFaceEdit(); break;
     case 'startAddFace': startAddFace(); break;
     case 'saveNewFace': saveNewFace(); break;

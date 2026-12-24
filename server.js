@@ -897,7 +897,7 @@ const UNNAMED_FACES_SQL = `
   WHERE a."ownerId" = $1 AND a."deletedAt" IS NULL AND a.visibility IN ('timeline', 'archive')
   GROUP BY a.id, a."localDateTime"
   HAVING NOT coalesce(bool_or(p.name <> '' AND NOT p."isHidden"), false)
-     AND bool_or(af."personGroupId" IS NULL OR (p.name = '' AND NOT p."isHidden"))
+     AND bool_or(af."personGroupId" IS NULL OR (coalesce(p.name, '') = '' AND NOT p."isHidden"))
   ORDER BY a."localDateTime" DESC`;
 
 app.get('/api/immich/unnamed-faces', requireAuth, async (req, res) => {
@@ -1009,9 +1009,9 @@ app.post('/api/immich/faces/:faceId/name', requireAuth, async (req, res) => {
           await immichJson('PUT', `/faces/${match.id}`, { id: faceId });
           result = { action: 'assigned', personId: match.id };
         }
-        if (match.isHidden) await immichJson('PUT', `/people/${match.id}`, { isHidden: false });
+        if (match.isHidden) await immichJson('PATCH', `/people/${match.id}`, { isHidden: false });
       } else if (wholeGroup && currentPersonId) {
-        await immichJson('PUT', `/people/${currentPersonId}`, { name, isHidden: false });
+        await immichJson('PATCH', `/people/${currentPersonId}`, { name, isHidden: false });
         result = { action: 'named-group', personId: currentPersonId };
       } else {
         const created = await immichJson('POST', '/people', { name });
@@ -1055,7 +1055,7 @@ app.post('/api/immich/assets/:assetId/faces', requireAuth, async (req, res) => {
       const match = (found.people || []).find(p => (p.name || '').toLowerCase() === name.toLowerCase());
       if (match) {
         pid = match.id;
-        if (match.isHidden) await immichJson('PUT', `/people/${match.id}`, { isHidden: false });
+        if (match.isHidden) await immichJson('PATCH', `/people/${match.id}`, { isHidden: false });
       } else {
         pid = (await immichJson('POST', '/people', { name })).id;
         action = 'created';
@@ -1075,10 +1075,53 @@ app.post('/api/immich/assets/:assetId/faces', requireAuth, async (req, res) => {
   }
 });
 
+// Hide one unnamed face (a stranger). Immich can only hide a person, not a
+// face, so a face Immich never grouped gets a nameless, already-hidden person
+// of its own. The face is looked up fresh, so a stale page can't hide someone
+// who has been named since.
+app.post('/api/immich/assets/:assetId/faces/:faceId/hide', requireAuth, async (req, res) => {
+  const { assetId, faceId } = req.params;
+  try {
+    const faces = await immichJson('GET', `/faces?id=${encodeURIComponent(assetId)}`);
+    const face = (faces || []).find(f => f.id === faceId);
+    if (!face) return res.status(404).json({ error: 'That face is no longer on this photo' });
+    let personId = face.person ? face.person.id : null;
+    if (face.person && face.person.name) return res.status(409).json({ error: `This face is already named ${face.person.name}` });
+    if (!face.person) {
+      personId = (await immichJson('POST', '/people', { isHidden: true })).id;
+      try {
+        await immichJson('PUT', `/faces/${personId}`, { id: faceId });
+      } catch (e) {
+        await deleteEmptyNewPerson(personId);
+        throw e;
+      }
+    } else if (!face.person.isHidden) {
+      await immichJson('PATCH', `/people/${personId}`, { isHidden: true });
+    }
+    refreshPeopleCache().catch(e => console.log('refresh-people after hide failed:', e.message));
+    res.json({ ok: true, personId });
+  } catch (e) {
+    console.error('hide face failed:', faceId, e.message);
+    res.status(e.status || 500).json({ error: e.message });
+  }
+});
+
+// Undo a hide from Darkroom.
+app.post('/api/immich/people/:id/unhide', requireAuth, async (req, res) => {
+  try {
+    await immichJson('PATCH', `/people/${encodeURIComponent(req.params.id)}`, { isHidden: false });
+    refreshPeopleCache().catch(e => console.log('refresh-people after unhide failed:', e.message));
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(e.status || 500).json({ error: e.message });
+  }
+});
+
 // Hide an unnamed group of faces (strangers), as Immich's own Hide does.
+// Pages loaded before 1.5.153 still call this one.
 app.post('/api/immich/people/:id/hide', requireAuth, async (req, res) => {
   try {
-    await immichJson('PUT', `/people/${req.params.id}`, { isHidden: true });
+    await immichJson('PATCH', `/people/${req.params.id}`, { isHidden: true });
     refreshPeopleCache().catch(e => console.log('refresh-people after hide failed:', e.message));
     res.json({ ok: true });
   } catch (e) {
@@ -2480,7 +2523,7 @@ app.put('/api/immich/assets/archive', requireAuth, async (req, res) => {
   try {
     const { ids = [] } = req.body;
     const r = await fetch(`${IMMICH_URL}/assets`, {
-      method: 'PUT',
+      method: 'PATCH',
       headers: { 'x-api-key': IMMICH_KEY, 'Content-Type': 'application/json' },
       body: JSON.stringify({ ids, visibility: 'archive' })
     });
@@ -2498,7 +2541,7 @@ app.put('/api/immich/assets/restore', requireAuth, async (req, res) => {
   try {
     const { ids = [] } = req.body;
     const r = await fetch(`${IMMICH_URL}/assets`, {
-      method: 'PUT',
+      method: 'PATCH',
       headers: { 'x-api-key': IMMICH_KEY, 'Content-Type': 'application/json' },
       body: JSON.stringify({ ids, visibility: 'timeline' })
     });

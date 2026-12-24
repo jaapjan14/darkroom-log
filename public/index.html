@@ -211,6 +211,13 @@
   /* Adding a face by hand (v1.5.137) */
   .face-add-icon { display: flex; align-items: center; justify-content: center; font-size: 22px; color: var(--text-mid); border-style: dashed; }
   .face-tile.face-add .face-label { color: var(--text-mid); }
+  .face-links { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; margin-top: 0.6rem; }
+  .face-link { background: none; border: none; padding: 0.2rem 0; cursor: pointer; font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: var(--text-mid); text-decoration: underline; text-underline-offset: 3px; }
+  .face-link:hover { color: var(--text); }
+  .face-tiles-hidden { margin-top: 0.6rem; }
+  .face-tile.is-hidden .face-crop { opacity: 0.45; border-style: dashed; }
+  .face-tile.is-hidden:hover .face-crop { opacity: 1; }
+  .face-tile.is-hidden .face-label { color: var(--text-mid); }
   .face-draw-hint { font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: var(--text-mid); }
   .face-draw-layer { position: absolute; z-index: 40; overflow: hidden; cursor: crosshair; touch-action: none; user-select: none; -webkit-user-select: none; background: rgba(0,0,0,0.15); outline: 1px dashed var(--safe); }
   .face-draw-box { position: absolute; border: 2px solid var(--safe); box-shadow: 0 0 0 9999px rgba(0,0,0,0.35); border-radius: 4px; pointer-events: none; }
@@ -1012,7 +1019,7 @@
 
 <script src="/zoom.js?v=2" defer></script>
 <script src="/audio-engine.js?v=10" defer></script>
-<script src="/app.js?v=315" defer></script>
+<script src="/app.js?v=316" defer></script>
 <script>
 // Service worker - registers sw.js for thumb stale-while-revalidate + shell
 // cache. Was actively unregistered v1.3.0 -> v1.5.61; re-enabled v1.5.62.

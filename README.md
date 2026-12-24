@@ -15,6 +15,13 @@ header, optional slideshow, and pinch-zoom on every photo. No login required for
 
 ![Public album with branded header](screenshots/03-public-album.png)
 
+## What's new in v1.5.152–153
+
+- **Hide any unnamed face.** Hide used to show only when Immich had grouped a face with others, which left out most passing strangers. Now every unnamed face has it, and a photo with two or more gets **Hide all unnamed**. Immich can only hide a person, not a face, so an ungrouped face gets a nameless, hidden person of its own.
+- **Unhide without opening Immich.** The People row shows "2 hidden"; click it, then click a face to bring it back.
+- **Ready for Immich v5.** Archive, restore and hide/rename people use `PATCH`, which Immich v3 and v4 also accept; v5 drops `PUT` there.
+- Needs a container restart.
+
 ## What's new in v1.5.149–151
 
 - **Find photos that aren't in an album.** Type `!lomography` in the Analog search to leave out everything already in that Darkroom album. Combine it with search text, filters or more albums: `mamiya !lomography !rangefinderforum`. Case, spaces and partial names are fine.
