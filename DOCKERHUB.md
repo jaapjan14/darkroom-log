@@ -19,6 +19,10 @@ header, optional slideshow, and pinch-zoom on every photo. No login required for
 
 **Immich compatibility:** actively run in production against **Immich v3.4.3** (upgraded 2026-12-23). Talks to Immich entirely through its REST API (asset/search/album/tag endpoints), so it isn't tied to Immich's internal ML/vector-search backend — the v3 migration (pgvecto.rs → VectorChord) needed no changes on Darkroom's side. Not tested against Immich versions older than v3. Immich v4.0.1 was checked by reading its API and source, not by running against it: the calls this app makes are still accepted. The flat search fields it uses are deprecated since Immich v3.2.0 but still work in v4.
 
+## What's new in v1.5.154
+
+- **Security: no built-in session secret.** If `SESSION_SECRET` isn't set, the server makes a random one at each start instead of using a fixed value from the public source. Setups that set their own are unaffected. Needs a container restart.
+
 ## What's new in v1.5.152–153
 
 - **Hide any unnamed face.** Hide used to show only when Immich had grouped a face with others, which left out most passing strangers. Now every unnamed face has it, and a photo with two or more gets **Hide all unnamed**. Immich can only hide a person, not a face, so an ungrouped face gets a nameless, hidden person of its own.

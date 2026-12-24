@@ -281,8 +281,17 @@ app.use((req, res, next) => {
   );
   next();
 });
+// No built-in session secret: this file is public, so a fixed fallback would be
+// known to everyone. Without SESSION_SECRET (or with the old published value),
+// use a random one per start. Logins already reset on restart (in-memory
+// sessions), so nothing is lost.
+let SESSION_SECRET = process.env.SESSION_SECRET;
+if (!SESSION_SECRET || SESSION_SECRET === 'darkroom-secret-key') {
+  SESSION_SECRET = require('crypto').randomBytes(32).toString('hex');
+  console.warn('SESSION_SECRET is not set (or is the old public default) — using a random one for this run.');
+}
 app.use(session({
-  secret: process.env.SESSION_SECRET || 'darkroom-secret-key',
+  secret: SESSION_SECRET,
   resave: false,
   saveUninitialized: false,
   cookie: { maxAge: 7 * 24 * 60 * 60 * 1000 }

@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.5.154 (2026-12-23)
+
+### Security: no built-in session secret
+
+- If `SESSION_SECRET` isn't set, the server now makes a random one at each start and logs a warning. Before, it fell back to a fixed value that is visible in the public source. The old published value is also ignored if someone set it. Setups with their own `SESSION_SECRET` are unaffected.
+- Impact was low: a login also has to match a session held in the server's memory, so knowing the secret alone didn't let anyone in.
+- Server change (`server.js`), so it needs a container restart. No client change.
+- Backups: `*.bak-sessionsecret-20261223` (server.js, CHANGELOG.md, package.json).
+
 ## v1.5.153 (2026-12-23)
 
 ### Added: Hide any unnamed face, and undo it here

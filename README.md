@@ -15,6 +15,10 @@ header, optional slideshow, and pinch-zoom on every photo. No login required for
 
 ![Public album with branded header](screenshots/03-public-album.png)
 
+## What's new in v1.5.154
+
+- **Security: no built-in session secret.** If `SESSION_SECRET` isn't set, the server makes a random one at each start instead of using a fixed value from the public source. Setups that set their own are unaffected. Needs a container restart.
+
 ## What's new in v1.5.152–153
 
 - **Hide any unnamed face.** Hide used to show only when Immich had grouped a face with others, which left out most passing strangers. Now every unnamed face has it, and a photo with two or more gets **Hide all unnamed**. Immich can only hide a person, not a face, so an ungrouped face gets a nameless, hidden person of its own.
